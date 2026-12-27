@@ -1525,19 +1525,42 @@ test('老宿主缺 Button/Modal/Toast 时保留完整本地 fallback，确认仍
   }
 })
 
-test('会话右栏不渲染分区页签（真机宿主 SegmentedTabs 存在时也必须隐藏）', () => {
-  // 回归：hidden 曾经只在宿主分支之后生效。真机 hostSegmentedTabs 存在时 SegTabs 直接
-  // return 官方组件，宿主不认 hidden，于是 314px 右栏照旧顶出五页签。
+test('会话右栏保留分区页签，窄栏由容器查询隐藏（0.4 宽栏可见）', () => {
   const client = loadClient({ primitives: HOST })
   const session = nodesOf(client, deskQueue(snapshot()), { sessionId: 'session-a' })
-  assert.equal(session.filter((node) => node.type === HOST.SegmentedTabs).length, 0,
-    '会话右栏不得渲染官方 SegmentedTabs')
+  // 新契约：页签始终在 JS 树里，显示与否交给 .dt-page 的容器宽度。
+  assert.equal(session.filter((node) => node.type === HOST.SegmentedTabs).length, 1,
+    '会话右栏必须保留官方 SegmentedTabs（窄栏由 @container 隐藏，而不是不渲染）')
   assert.equal(session.filter((node) => node.props?.role === 'tablist').length, 0,
-    '会话右栏不得渲染本地 tablist')
-  // 左栏全局页必须照旧保留，别为了隐藏右栏把全局也弄没。
+    '官方路径不得再渲染本地 tablist')
+  // 左栏全局页必须照旧保留唯一页签。
   const global = nodesOf(client, deskQueue(snapshot()))
   assert.equal(global.filter((node) => node.type === HOST.SegmentedTabs).length, 1,
     '全局中枢必须保留唯一官方 SegmentedTabs')
+})
+
+test('会话右栏的导航隐藏由 @container (max-width: 520px) 决定，不再按 scope 内联隐藏', () => {
+  const ported = SOURCE.slice(SOURCE.indexOf('const PORTED_CSS = "'), SOURCE.indexOf('const DOCK_CSS ='))
+  assert.match(ported, /@container \(max-width: 520px\) \{ \.dt-page\[data-scope='session'\] \.dt-toolbar, \.dt-page\[data-scope='session'\] \.dt-tabs, \.dt-page\[data-scope='session'\] \.dt-segmented, \.dt-page\[data-scope='session'\] \.dt-stats, \.dt-page\[data-scope='session'\] \.dt-filters, \.dt-page\[data-scope='session'\] \[role='tablist'\] \{ display: none !important; \} \}/,
+    '520px 容器查询必须覆盖工具栏 / 本地页签 / 官方 tablist / 统计条 / 筛选')
+  assert.match(ported, /\.dt-page \{ [^}]*container-type: inline-size/,
+    '.dt-page 必须是 inline-size 容器，@container 才有意义')
+  assert.doesNotMatch(SOURCE, /className: 'dt-toolbar', style: scope === 'session'/,
+    '工具栏不得再按 scope 内联 display:none')
+  assert.doesNotMatch(SOURCE, /className: 'dt-stats', key: 'stats', style: scope === 'session'/,
+    '统计条不得再按 scope 内联 display:none')
+  assert.doesNotMatch(SOURCE, /h\(SegTabs, \{\s*hidden: scope === 'session'/,
+    'SegTabs 不得再按 scope 传 hidden')
+})
+
+test('0.4 排版兼容层钉住标题行与「完整面板」', () => {
+  assert.match(SOURCE, /const COMPAT_CSS = `/, '必须定义 COMPAT_CSS')
+  assert.match(SOURCE, /style\.textContent = PORTED_CSS \+ DOCK_CSS \+ COMPAT_CSS/,
+    'COMPAT_CSS 必须和其它样式表一起注入')
+  assert.match(SOURCE, /\.dt-page \.dt-page-title \{ display: block; width: auto; margin: 0; flex: 1 1 auto; min-width: 0; font-size: 20px;/,
+    '标题必须取消 h1 的 width:100% / flex，按钮才能同行右对齐')
+  assert.match(SOURCE, /\.dt-page-head > div:first-child > \.dt-btn \{ margin-left: auto; flex: none; \}/,
+    '「完整面板」必须右对齐')
 })
 
 test('SegTabs 官方委托：四项 items 带稳定 id/panelId，当前 panel 唯一且反向关联', () => {
